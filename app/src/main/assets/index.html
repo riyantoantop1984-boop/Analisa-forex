@@ -335,6 +335,32 @@ function cekSinyal(){
   persistSeen();
 }
 function persistSeen(){store.set('seen',JSON.stringify([...seen].slice(-2000)))}
+// pemantauan EMA, pola candle, dan tembus swing untuk semua pair (dipanggil dari scanPair)
+function cekSinyalPair(pair,iv,name,C){
+  if(!notifOn)return;
+  const n=C.b.length-2,t=C.b[n].t;
+  if(!fresh(iv,t))return;
+  const list=[];
+  const e=C.signals.find(x=>x.i==n);if(e)list.push(['ema','EMA 9/21 '+(e.buy?'BUY':'SELL')]);
+  const q=C.pola.find(x=>x.i==n&&x.arah);if(q)list.push(['pola',q.nama]);
+  if(C.tembus!='Tidak ada')list.push(['tembus',C.tembus]);
+  for(const [jenis,teks] of list){
+    const key=[pair,iv,jenis,t].join('|');
+    if(seen.has(key))continue;
+    seen.add(key);
+    notifSinyal(pair+' '+name,teks+' · '+num(C.b[n].c));
+  }
+  // harga dekat zona S/R terdekat (sama seperti cekZona, tapi untuk semua pair dan TF)
+  const px=C.b[C.b.length-1].c,jarak=0.5*C.atr[n];
+  for(const z of [C.res[0],C.sup[0]]){
+    if(!z||Math.abs(px-z.v)>jarak)continue;
+    const key=[pair,iv,'zona',z.v.toFixed(5),t].join('|');
+    if(seen.has(key))continue;
+    seen.add(key);
+    notifSinyal('Harga dekat zona '+pair+' '+name,(z.v>px?'Resistance ':'Support ')+fmtPx(pair,z.v)+' · harga '+fmtPx(pair,px));
+  }
+  persistSeen();
+}
 // sinyal hanya dianggap fresh kalau candle-nya baru close (maksimal satu periode TF yang lalu)
 function fresh(iv,t){return Date.now()-(msOf(t)+SPAN[iv])<=SPAN[iv]}
 const fmtPx=(pair,v)=>v==null?'-':v.toFixed(/XAU|BTC/.test(pair)?2:/JPY/.test(pair)?3:5);
@@ -380,6 +406,10 @@ async function scanPair(pair){
     const arahMTF={};
     for(const iv of ['15min','1h','4h']){const bars=data[iv];if(bars&&bars.length>=60){const B=bbma(bars);arahMTF[iv]=B.bias[bars.length-2]}}
     for(const [iv,name] of ALL_TF){
+      const bars=data[iv];if(!bars||bars.length<210)continue;
+      try{const last=bars[bars.length-1];cekSinyalPair(pair,iv,name,calc(bars,{h:last.h,l:last.l,c:last.c}))}catch(e){}
+    }
+    for(const [iv,name] of ALL_TF){
       const bars=data[iv];if(!bars||bars.length<60)continue;
       const B=bbma(bars),n=bars.length-2;
       // extreme BBMA (semua TF): MA5 menyentuh Bollinger atau close keluar Bollinger (candle terakhir yang sudah close)
@@ -397,7 +427,6 @@ async function scanPair(pair){
       const re=B.re.filter(q=>q.i>=n-1).pop();if(!re)continue;
       const k=[pair,iv,'re',bars[re.i].t].join('|');
       if(seen.has(k))continue;
-      seen.add(k);
       const arah=['15min','1h','4h'].map(x=>arahMTF[x]);
       const searah=arah.filter(x=>x==(re.buy?1:-1)).length;
       const lolos=searah==3;
@@ -406,6 +435,9 @@ async function scanPair(pair){
       if(!rec)continue;
       if(!fresh(iv,bars[re.i].t))continue;
       if(rec.skor!=null&&rec.skor<minSkor())continue;
+      // ditandai terkirim hanya setelah lolos semua filter (berita, skor, freshness)
+      if(beritaDekat())continue;
+      seen.add(k);
       notifSinyal('Re-entry BBMA '+name+' '+pair,(re.buy?'BUY':'SELL')+' · '+wib(bars[re.i].t)+' · '+(lolos?'LOLOS validasi 3 TF':'belum lolos 3 TF ('+searah+'/3 searah)')+(extB=='-'?'':' · extreme '+TF_BAWAH[iv]+': '+extB)+' · '+(rec.skor!=null?'skor historis '+rec.skor+'%':'skor: data belum cukup'));
     }
     if(setups.length!=n0)saveSetups();
