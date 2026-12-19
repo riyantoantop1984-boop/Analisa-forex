@@ -336,18 +336,33 @@ function cekSinyal(){
 }
 function persistSeen(){store.set('seen',JSON.stringify([...seen].slice(-2000)))}
 // pemantauan EMA, pola candle, dan tembus swing untuk semua pair (dipanggil dari scanPair)
+// catat sinyal EMA, pola, dan tembus sebagai setup (SL = low/high +- 1 ATR, TP1 = 1,5R) supaya hasilnya bisa dinilai
+function recordSinyal(pair,iv,name,C,n,jenis,side){
+  const x=C.b[n],a=C.atr[n];
+  if(a==null)return;
+  if(setups.find(q=>q.pair==pair&&q.iv==iv&&q.waktu==x.t&&q.jenis==jenis))return;
+  const e=x.c,sl=side=='BUY'?x.l-a:x.h+a,r=Math.abs(e-sl);
+  setups.push({id:Date.now()+Math.random(),auto:true,jenis,pair,tf:name,iv,waktu:x.t,side,entry:e,sl,tp1:e+(side=='BUY'?1:-1)*r*1.5,tpTipe:'1.5R',hasil:'pending'});
+}
 function cekSinyalPair(pair,iv,name,C){
   if(!notifOn)return;
   const n=C.b.length-2,t=C.b[n].t;
   if(!fresh(iv,t))return;
   const list=[];
-  const e=C.signals.find(x=>x.i==n);if(e)list.push(['ema','EMA 9/21 '+(e.buy?'BUY':'SELL')]);
-  const q=C.pola.find(x=>x.i==n&&x.arah);if(q)list.push(['pola',q.nama]);
-  if(C.tembus!='Tidak ada')list.push(['tembus',C.tembus]);
-  for(const [jenis,teks] of list){
+  const e=C.signals.find(x=>x.i==n);if(e)list.push(['ema','EMA 9/21 '+(e.buy?'BUY':'SELL'),e.buy?'BUY':'SELL']);
+  const q=C.pola.find(x=>x.i==n&&x.arah);if(q)list.push(['pola',q.nama,q.arah>0?'BUY':'SELL']);
+  if(C.tembus!='Tidak ada')list.push(['tembus',C.tembus,C.tembus.startsWith('Breakout')?'BUY':'SELL']);
+  // supertrend berbalik arah di candle yang sudah close
+  // supertrend berbalik arah DAN harga brek S/R (tembus swing) searah di candle yang sama
+  if(n>0&&C.stUp[n]!==C.stUp[n-1]){
+    const brek=C.stUp[n]?C.tembus.startsWith('Breakout'):C.tembus.startsWith('Breakdown');
+    if(brek)list.push(['supertrend','Supertrend '+(C.stUp[n]?'NAIK':'TURUN')+' + brek SNR '+(C.stUp[n]?'naik':'turun'),C.stUp[n]?'BUY':'SELL']);
+  }
+  for(const [jenis,teks,side] of list){
     const key=[pair,iv,jenis,t].join('|');
     if(seen.has(key))continue;
     seen.add(key);
+    recordSinyal(pair,iv,name,C,n,jenis,side);
     notifSinyal(pair+' '+name,teks+' · '+num(C.b[n].c));
   }
   // harga dekat zona S/R terdekat (sama seperti cekZona, tapi untuk semua pair dan TF)
@@ -597,16 +612,33 @@ function draw(){
   const last=D.b[end-1].c;g.fillStyle='#2457d6';g.fillRect(W-R,Y(last)-8,R,16);g.fillStyle='#fff';g.fillText(num(last),W-R+4,Y(last)+4);
   g.fillStyle='#778';g.fillText(wib(view[0].t),4,H-4);g.fillText(wib(view[view.length-1].t),W-R-70,H-4);
 }
+// jarak tiap support dan resistance dari close terakhir (dalam persen), untuk dibaca AI
+function jarakLevel(){
+  const c=D.b[D.b.length-2].c;
+  const f=z=>{const d=(z.v-c)/c*100;return num(z.v)+' ('+(d>=0?'+':'')+d.toFixed(2)+'%)'};
+  return [...D.res.map(z=>'R '+f(z)),...D.sup.map(z=>'S '+f(z))].join(', ')||'tidak ada';
+}
+// sinyal yang terjadi di candle close terakhir (EMA, pola, tembus, supertrend), untuk dibaca AI
+function sinyalTerakhir(){
+  const n=D.b.length-2,sg=[];
+  const e=D.signals.find(x=>x.i==n);if(e)sg.push('EMA 9/21 '+(e.buy?'BUY':'SELL'));
+  const q=D.pola.find(x=>x.i==n&&x.arah);if(q)sg.push('pola '+q.nama+(q.arah>0?' (bullish)':' (bearish)'));
+  if(D.tembus!='Tidak ada')sg.push(D.tembus);
+  if(n>0&&D.stUp[n]!==D.stUp[n-1])sg.push('Supertrend berbalik '+(D.stUp[n]?'NAIK':'TURUN'));
+  return sg.join(', ')||'tidak ada';
+}
 function summary(){
   const v=verdict(D),lv=Object.entries(D.lv).map(([k,x])=>k+' '+num(x)).join(', ');
   const last=D.b.slice(-31,-1).map(x=>[wib(x.t),num(x.o),num(x.h),num(x.l),num(x.c)].join(' ')).join('\n');
-  return `Pair ${D.pair}, timeframe ${D.tfName}. Harga close terakhir ${num(D.b[v.i].c)}.
+  return `Pair ${D.pair}, timeframe ${D.tfName}. Harga close terakhir ${num(D.b[v.i].c)}. Harga sekarang ${num(D.b[D.b.length-1].c)} (candle berjalan, hanya info tambahan, bukan dasar analisa).
 EMA9 ${num(D.e9[v.i])}, EMA21 ${num(D.e21[v.i])}, EMA200 ${num(D.e200[v.i])}.
 RSI ${v.rsi.toFixed(1)}, histogram MACD ${v.hist.toFixed(digits())}, ADX ${v.adx.toFixed(1)}, ATR ${num(v.atr)}.
 ${lv}. Swing low ${num(D.low)}, swing high ${num(D.high)}.
 Supertrend ${D.stUp[v.i]?'naik':'turun'} di ${num(D.st[v.i])}. Resistance: ${D.res.map(z=>num(z.v)).join(', ')||'-'}. Support: ${D.sup.map(z=>num(z.v)).join(', ')||'-'}.
+Jarak tiap level dari close terakhir: ${jarakLevel()}.
 Price action: struktur ${D.struktur}, ${D.tembus=='Tidak ada'?'belum tembus swing':D.tembus}, pola terbaru: ${D.pola.slice(-3).map(q=>q.nama+' '+wib(D.b[q.i].t)).join('; ')||'-'}.
 ${bbmaText()}
+Sinyal di candle close terakhir: ${sinyalTerakhir()}.
 30 candle terakhir yang sudah close (WIB, O H L C):
 ${last}`;
 }
@@ -945,7 +977,7 @@ function tpDariH1(data,iv,waktuRe,buy,entry){
   return valid[0];
 }
 function skorSetup(x){
-  const done=setups.filter(q=>q.auto&&!q.varian&&(q.hasil=='berhasil'||q.hasil=='gagal'));
+  const done=setups.filter(q=>q.auto&&!q.varian&&!q.jenis&&(q.hasil=='berhasil'||q.hasil=='gagal'));
   if(done.length<10)return null;
   const rates=[];
   for(const f of FITUR_SKOR){
