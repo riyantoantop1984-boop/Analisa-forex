@@ -599,15 +599,15 @@ function draw(){
 }
 function summary(){
   const v=verdict(D),lv=Object.entries(D.lv).map(([k,x])=>k+' '+num(x)).join(', ');
-  const last=D.b.slice(-30).map(x=>[wib(x.t),num(x.o),num(x.h),num(x.l),num(x.c)].join(' ')).join('\n');
-  return `Pair ${D.pair}, timeframe ${D.tfName}. Harga terakhir ${num(D.b[D.b.length-1].c)}.
+  const last=D.b.slice(-31,-1).map(x=>[wib(x.t),num(x.o),num(x.h),num(x.l),num(x.c)].join(' ')).join('\n');
+  return `Pair ${D.pair}, timeframe ${D.tfName}. Harga close terakhir ${num(D.b[v.i].c)}.
 EMA9 ${num(D.e9[v.i])}, EMA21 ${num(D.e21[v.i])}, EMA200 ${num(D.e200[v.i])}.
 RSI ${v.rsi.toFixed(1)}, histogram MACD ${v.hist.toFixed(digits())}, ADX ${v.adx.toFixed(1)}, ATR ${num(v.atr)}.
 ${lv}. Swing low ${num(D.low)}, swing high ${num(D.high)}.
 Supertrend ${D.stUp[v.i]?'naik':'turun'} di ${num(D.st[v.i])}. Resistance: ${D.res.map(z=>num(z.v)).join(', ')||'-'}. Support: ${D.sup.map(z=>num(z.v)).join(', ')||'-'}.
 Price action: struktur ${D.struktur}, ${D.tembus=='Tidak ada'?'belum tembus swing':D.tembus}, pola terbaru: ${D.pola.slice(-3).map(q=>q.nama+' '+wib(D.b[q.i].t)).join('; ')||'-'}.
 ${bbmaText()}
-30 candle terakhir (WIB, O H L C), baris terakhir belum close:
+30 candle terakhir yang sudah close (WIB, O H L C):
 ${last}`;
 }
 function info(){
@@ -750,7 +750,7 @@ async function gemini(prompt,key){
   let error='';
   for(const model of ['gemini-flash-latest','gemini-3.6-flash','gemini-3.5-flash-lite']){
     try{
-      const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});
+      const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0}})});
       const j=await res.json();
       const text=j.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('');
       if(text)return text;
@@ -763,7 +763,7 @@ async function groq(prompt,key){
   let error='';
   for(const model of ['llama-3.3-70b-versatile','openai/gpt-oss-120b','llama-3.1-8b-instant']){
     try{
-      const res=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},body:JSON.stringify({model,temperature:0.3,messages:[{role:'user',content:prompt}]})});
+      const res=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},body:JSON.stringify({model,temperature:0,messages:[{role:'user',content:prompt}]})});
       const j=await res.json();
       const text=j.choices?.[0]?.message?.content;
       if(text)return text;
@@ -826,7 +826,7 @@ async function askAI(){
   const urut=(prov=='gemini'?['gemini']:prov=='groq'?['groq']:['gemini','groq']).filter(p=>p=='gemini'?gk:qk);
   if(!urut.length){$('answer').textContent='Isi API key '+(prov=='gemini'?'Gemini':prov=='groq'?'Groq':'Gemini atau Groq')+' di Pengaturan.';return}
   $('answer').textContent='AI sedang membaca chart...';
-  const prompt='Kamu analis teknikal yang mengutamakan price action. Jawab sangat singkat dalam bahasa Indonesia, maksimal 6 baris pendek, tanpa pembuka atau penutup: tren, support/resistance penting, skenario buy dan sell (entry, SL, TP), dan kapan sebaiknya tidak entry. Pertimbangkan juga setup BBMA re-entry multi timeframe jika ada di data. Jika skor historis setup terbaru rendah (di bawah 50%) atau cirinya mirip setup yang gagal, sarankan jangan entry. Jangan menjanjikan hasil. Setelah 6 baris itu, tambahkan SATU baris terakhir persis berformat: GAMBAR: {"arah":"naik|turun|sideways","yakin":0-100,"entry":angka,"sl":angka,"tp":angka,"zona":[{"dari":angka,"sampai":angka,"jenis":"support|resistance"}]} dengan angka harga memakai skala data. Isi entry/sl/tp dengan null jika sebaiknya tidak entry. Pakai hanya data ini:\n'+summary()+'\n\nRiwayat setup yang dicatat pengguna (bandingkan dengan kondisi chart sekarang, dan sebut ciri yang paling mirip dengan setup yang berhasil):\n'+riwayatTeks();
+  const prompt='Kamu analis teknikal yang mengutamakan price action. Gunakan HANYA support, resistance, level, dan angka yang tertulis di data; jangan membuat zona atau level baru. Kalau data tidak cukup, tulis \"tidak ada level jelas\". Jawab sangat singkat dalam bahasa Indonesia, maksimal 6 baris pendek, tanpa pembuka atau penutup: tren, support/resistance penting, skenario buy dan sell (entry, SL, TP), dan kapan sebaiknya tidak entry. Pertimbangkan juga setup BBMA re-entry multi timeframe jika ada di data. Jika skor historis setup terbaru rendah (di bawah 50%) atau cirinya mirip setup yang gagal, sarankan jangan entry. Jangan menjanjikan hasil. Setelah 6 baris itu, tambahkan SATU baris terakhir persis berformat: GAMBAR: {"arah":"naik|turun|sideways","yakin":0-100,"entry":angka,"sl":angka,"tp":angka,"zona":[{"dari":angka,"sampai":angka,"jenis":"support|resistance"}]} dengan angka harga memakai skala data. Isi entry/sl/tp dengan null jika sebaiknya tidak entry. Pakai hanya data ini:\n'+summary()+'\n\nRiwayat setup yang dicatat pengguna (bandingkan dengan kondisi chart sekarang, dan sebut ciri yang paling mirip dengan setup yang berhasil):\n'+riwayatTeks();
   const galat=[];
   for(const p of urut){
     try{
