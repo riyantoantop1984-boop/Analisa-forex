@@ -74,6 +74,8 @@ details{padding:8px 10px}details input{display:block;width:95%;margin:6px 0}
 Alat bantu baca chart, bukan saran finansial. Selalu pakai stop loss.</div>
 <script>
 let setups=[];
+const AI_OPT=[['ema','EMA'],['osc','RSI/MACD/ADX/ATR'],['pivot','Pivot & swing'],['st','Supertrend & S/R'],['jarak','Jarak level'],['pa','Struktur & pola'],['bbma','BBMA'],['sinyal','Sinyal terakhir'],['candle','30 candle'],['berita','Berita web']];
+
 const $=id=>document.getElementById(id);
 let D=null,count=70,shift=0,busy=false;
 const store={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return''}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
@@ -760,7 +762,6 @@ function sinyalTerakhir(){
   return sg.join(', ')||'tidak ada';
 }
 function aiOpt(k){return store.get('ai_'+k)!=='0'}
-const AI_OPT=[['ema','EMA'],['osc','RSI/MACD/ADX/ATR'],['pivot','Pivot & swing'],['st','Supertrend & S/R'],['jarak','Jarak level'],['pa','Struktur & pola'],['bbma','BBMA'],['sinyal','Sinyal terakhir'],['candle','30 candle'],['berita','Berita web']];
 function summary(){
   const v=verdict(D),lv=Object.entries(D.lv).map(([k,x])=>k+' '+num(x)).join(', ');
   const live=store.get('ai_live')==='1';const last=(live?D.b.slice(-30):D.b.slice(-31,-1)).map(x=>[wib(x.t),num(x.o),num(x.h),num(x.l),num(x.c)].join(' ')).join('\n');
