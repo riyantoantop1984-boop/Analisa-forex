@@ -73,6 +73,7 @@ details{padding:8px 10px}details input{display:block;width:95%;margin:6px 0}
 <div class="box">Garis: E9 biru, E21 abu, E200 merah. Garis tebal hijau/merah = Supertrend. R/S = support-resistance otomatis. E = engulfing, P = pin bar. Putih = high/low kemarin, oranye = pivot, merah/hijau = R1/S1. Kotak = zona swing. BBMA: abu = Bollinger (20,2), biru muda = MA5 high/low, oranye muda = MA10 high/low, RE▲/RE▼ = re-entry (terang = lolos validasi M15, H1, H4).
 Alat bantu baca chart, bukan saran finansial. Selalu pakai stop loss.</div>
 <script>
+let setups=[];
 const $=id=>document.getElementById(id);
 let D=null,count=70,shift=0,busy=false;
 const store={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return''}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
@@ -1047,7 +1048,7 @@ $('ac').onclick=()=>{alarms=alarms.filter(a=>a.pair!=$('pair').value);saveAlarm(
 $('pair').addEventListener('change',showAlarm);
 showAlarm();
 // ===== catatan setup OTOMATIS: setiap re-entry BBMA direkam, hasilnya dinilai dari harga berikutnya =====
-let setups=[];try{setups=JSON.parse(store.get('setups')||'[]').filter(x=>x.auto)}catch(e){setups=[]}
+try{setups=JSON.parse(store.get('setups')||'[]').filter(x=>x.auto)}catch(e){setups=[]}
 function saveSetups(){store.set('setups',JSON.stringify(setups.slice(-300)));showSetups()}
 function recordSetup(pair,iv,name,bars,re,searah,lolos,extBawah,data){
   const F=calc(bars,bars[bars.length-2]),i=re.i,x=bars[i],a=F.atr[i];
