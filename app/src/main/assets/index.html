@@ -10,6 +10,10 @@ table{width:100%;border-collapse:collapse}td{padding:3px 10px;border-bottom:1px 
 .box{padding:8px 10px;white-space:pre-wrap;line-height:1.45}
 .up{color:#3ecf8e}.down{color:#ff5c6c}
 details{padding:8px 10px}details input{display:block;width:95%;margin:6px 0}
+.aiPilih{width:100%;background:#1e2636;color:#cfe;border:1px solid #334;border-radius:10px;padding:10px;font-size:14px;margin:6px 0}
+.aiGrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 10px}
+.chip{border:1px solid #334;background:#161b26;color:#889;border-radius:999px;padding:8px 6px;font-size:13px}
+.chip.on{background:#14532d;color:#d1fae5;border-color:#22c55e}
 </style></head><body>
 <div class="bar">
 <select id="pair"><option>XAU/USD</option><option>EUR/USD</option><option>GBP/USD</option><option>USD/JPY</option><option>AUD/USD</option><option>BTC/USD</option></select>
@@ -21,7 +25,8 @@ details{padding:8px 10px}details input{display:block;width:95%;margin:6px 0}
 <table id="sinyal"></table>
 <canvas id="c"></canvas>
 <div id="cd" style="text-align:right;font-size:13px;color:#9ab;padding:2px 8px"></div>
-<div class="bar"><button id="in">Zoom +</button><button id="out">Zoom −</button><button id="ai">Analisa AI</button><button id="bbt">BBMA: ON</button><button id="cp">Salin data</button></div>
+<div class="bar"><button id="in">Zoom +</button><button id="out">Zoom −</button><button id="ai">Analisa Teknikal</button><button id="fund">Fundamental</button><button id="gab">Kesimpulan</button><button id="bbt">BBMA: ON</button><button id="cp">Salin data</button></div>
+<div id="aiopt"></div>
 <div class="bar"><button id="nt">NOTIF: ON</button><button id="tn">Tes notif</button><button id="gai">Gambar AI: ON</button></div>
 <div class="bar"><input id="ap" type="number" step="any" placeholder="Harga alarm"><button id="ab">Pasang alarm</button><button id="ac">Hapus alarm pair ini</button></div>
 <div class="box" id="alarm"></div>
@@ -37,6 +42,7 @@ details{padding:8px 10px}details input{display:block;width:95%;margin:6px 0}
 <div class="box" id="bbplan"></div>
 <table id="tab"></table>
 <div class="box" id="answer"></div>
+<div class="bar" style="display:flex;gap:6px"><input id="tanya" placeholder="Tanya AI tentang chart ini" style="flex:1;padding:10px;border-radius:8px;border:1px solid #334;background:#161b26;color:#fff;font-size:14px"><button id="tanyaBtn">Tanya</button></div>
 <details><summary>Arti pola price action</summary><table>
 <tr><td>Bullish engulfing</td><td>candle naik menelan candle turun: pembeli kuat</td></tr>
 <tr><td>Bearish engulfing</td><td>candle turun menelan candle naik: penjual kuat</td></tr>
@@ -627,6 +633,43 @@ function bbmaDetail(){
   const ma=B.m5h[n]!=null&&B.m10h[n]!=null?(B.m5h[n]>B.m10h[n]?'MA5 di atas MA10':'MA5 di bawah MA10'):'-';
   return `bias ${bias}, harga ${posisi}, ${ext.join('; ')||'tidak ada extreme aktif'}, band ${dl}, ${ma}`;
 }
+// panel pilihan AI: satu tombol untuk membuka, lalu chip hijau = aktif
+{
+  const items=[...AI_OPT.map(([k,lab])=>['ai_'+k,lab,true]),['ai_live','Candle berjalan',false],['ai_gambar','Gambar ke Gemini',false]];
+  const chipOn=(sk,def)=>{const v=store.get(sk);return v===undefined||v===null||v===''?def:v==='1'};
+  const panel=$('aiopt');
+  panel.innerHTML='';
+  const head=document.createElement('button');
+  head.className='aiPilih';
+  const grid=document.createElement('div');
+  grid.className='aiGrid';
+  grid.style.display='none';
+  const tampilHead=()=>{head.textContent='⚙ Pilihan AI '+(grid.style.display==='none'?'▾':'▴')};
+  head.onclick=()=>{const buka=grid.style.display==='none';grid.style.display=buka?'grid':'none';wrap.style.display=buka?'block':'none';tampilHead()};
+  tampilHead();
+  for(const [sk,lab,def] of items){
+    const c=document.createElement('button');
+    c.className='chip';
+    const tg=()=>{const on=chipOn(sk,def);c.classList.toggle('on',on);c.textContent=(on?'✓ ':'')+lab};
+    c.onclick=()=>{store.set(sk,chipOn(sk,def)?'0':'1');tg()};
+    tg();
+    grid.appendChild(c);
+  }
+  const wrap=document.createElement('div');
+  wrap.style.display='none';
+  wrap.innerHTML='<textarea rows="4" placeholder="Tempel judul atau ringkasan berita dari web di sini" style="width:100%;box-sizing:border-box;background:#161b26;color:#fff;border:1px solid #334;border-radius:8px;padding:8px;font-size:14px"></textarea>';
+  const ta=wrap.querySelector('textarea');
+  ta.value=store.get('berita_web')||'';
+  const sv=document.createElement('button');
+  sv.className='chip';
+  sv.style.margin='6px 0';
+  sv.textContent='Simpan berita';
+  sv.onclick=()=>{store.set('berita_web',ta.value.trim());sv.textContent='Tersimpan ✓';setTimeout(()=>sv.textContent='Simpan berita',1500)};
+  wrap.appendChild(sv);
+  panel.appendChild(head);
+  panel.appendChild(grid);
+  panel.appendChild(wrap);
+}
 // hitung mundur sisa waktu sampai candle chart yang sedang berjalan close
 setInterval(()=>{
   try{
@@ -638,6 +681,68 @@ setInterval(()=>{
     $('cd').textContent='Candle '+D.tfName+' close dalam '+String(m).padStart(2,'0')+':'+String(d).padStart(2,'0');
   }catch(e){}
 },1000);
+// analisa fundamental: hanya dari berita web yang sudah disimpan di Pilihan AI
+async function analisaFundamental(){
+  if(!D){$('answer').textContent='Muat data dulu.';return}
+  const berita=(store.get('berita_web')||'').trim();
+  if(!berita){$('answer').textContent='Isi dulu berita dari web lewat ⚙ Pilihan AI, lalu tekan Simpan berita.';return}
+  const prov=store.get('prov')||'auto',gk=store.get('gm'),qk=store.get('gq');
+  const urut=(prov=='gemini'?['gemini']:prov=='groq'?['groq']:['gemini','groq']).filter(p=>p=='gemini'?gk:qk);
+  if(!urut.length){$('answer').textContent='Isi API key dulu di Pengaturan.';return}
+  $('answer').textContent='AI sedang membaca berita...';
+  const prompt='Kamu analis fundamental forex. Jawab dalam bahasa Indonesia, maksimal 6 baris pendek: dampak berita terhadap '+D.pair+', bias (BUY, SELL, atau netral) dan alasannya, serta risiko utama. Gunakan HANYA berita berikut dan jangan mengarang fakta lain.\n\nBERITA:\n'+berita;
+  const galat=[];
+  for(const p of urut){
+    try{
+      const text=await (p=='gemini'?gemini(prompt,gk,null):groq(prompt,qk));
+      $('answer').textContent=bersih(text.trim())+'\n\n(Analisa fundamental, dijawab oleh '+(p=='gemini'?'Gemini':'Groq')+'. AI bisa salah.)';
+      return;
+    }catch(e){galat.push(e.message)}
+  }
+  $('answer').textContent='AI gagal:\n'+galat.join('\n');
+}
+$('fund').onclick=analisaFundamental;
+// kesimpulan gabungan: data teknikal + berita (jika ada), lalu bias akhir
+async function kesimpulanGabungan(){
+  if(!D){$('answer').textContent='Muat data dulu.';return}
+  const berita=(store.get('berita_web')||'').trim();
+  const prov=store.get('prov')||'auto',gk=store.get('gm'),qk=store.get('gq');
+  const urut=(prov=='gemini'?['gemini']:prov=='groq'?['groq']:['gemini','groq']).filter(p=>p=='gemini'?gk:qk);
+  if(!urut.length){$('answer').textContent='Isi API key dulu di Pengaturan.';return}
+  $('answer').textContent='AI sedang membuat kesimpulan...';
+  const prompt='Kamu analis forex. Gabungkan analisa teknikal dan fundamental berikut menjadi kesimpulan singkat dalam bahasa Indonesia, maksimal 6 baris: bias akhir (BUY, SELL, atau netral), tingkat keyakinan, apakah teknikal dan fundamental sejalan atau bertentangan, dan level kunci dari data. Jangan membuat level baru di luar data.\n\nDATA TEKNIKAL:\n'+summary()+(berita?'\n\nBERITA (fundamental):\n'+berita:'\n\n(Tidak ada berita. Kesimpulan hanya dari teknikal.)');
+  const galat=[];
+  for(const p of urut){
+    try{
+      const text=await (p=='gemini'?gemini(prompt,gk,null):groq(prompt,qk));
+      $('answer').textContent=bersih(text.trim())+'\n\n(Kesimpulan gabungan, dijawab oleh '+(p=='gemini'?'Gemini':'Groq')+'. AI bisa salah.)';
+      return;
+    }catch(e){galat.push(e.message)}
+  }
+  $('answer').textContent='AI gagal:\n'+galat.join('\n');
+}
+$('gab').onclick=kesimpulanGabungan;
+// tanya lanjutan: pertanyaan pengguna + data chart yang sama dengan analisa AI
+async function tanyaAI(){
+  if(!D){$('answer').textContent='Muat data dulu.';return}
+  const q=$('tanya').value.trim();
+  if(!q)return;
+  const prov=store.get('prov')||'auto',gk=store.get('gm'),qk=store.get('gq');
+  const urut=(prov=='gemini'?['gemini']:prov=='groq'?['groq']:['gemini','groq']).filter(p=>p=='gemini'?gk:qk);
+  if(!urut.length){$('answer').textContent='Isi API key dulu di Pengaturan.';return}
+  $('answer').textContent='AI sedang menjawab...';
+  const prompt='Kamu analis teknikal. Jawab pertanyaan pengguna dalam bahasa Indonesia, singkat, berdasarkan data chart berikut. Jangan membuat level atau zona baru di luar data.\n\nDATA:\n'+summary()+'\n\nPERTANYAAN: '+q;
+  const galat=[];
+  for(const p of urut){
+    try{
+      const text=await (p=='gemini'?gemini(prompt,gk,null):groq(prompt,qk));
+      $('answer').textContent=bersih(text.trim())+'\n\n(Dijawab oleh '+(p=='gemini'?'Gemini':'Groq')+'. AI bisa salah.)';
+      return;
+    }catch(e){galat.push(e.message)}
+  }
+  $('answer').textContent='AI gagal:\n'+galat.join('\n');
+}
+$('tanyaBtn').onclick=tanyaAI;
 // jarak tiap support dan resistance dari close terakhir (dalam persen), untuk dibaca AI
 function jarakLevel(){
   const c=D.b[D.b.length-2].c;
@@ -653,21 +758,26 @@ function sinyalTerakhir(){
   if(n>0&&D.stUp[n]!==D.stUp[n-1])sg.push('Supertrend berbalik '+(D.stUp[n]?'NAIK':'TURUN'));
   return sg.join(', ')||'tidak ada';
 }
+function aiOpt(k){return store.get('ai_'+k)!=='0'}
+const AI_OPT=[['ema','EMA'],['osc','RSI/MACD/ADX/ATR'],['pivot','Pivot & swing'],['st','Supertrend & S/R'],['jarak','Jarak level'],['pa','Struktur & pola'],['bbma','BBMA'],['sinyal','Sinyal terakhir'],['candle','30 candle'],['berita','Berita web']];
 function summary(){
   const v=verdict(D),lv=Object.entries(D.lv).map(([k,x])=>k+' '+num(x)).join(', ');
-  const last=D.b.slice(-31,-1).map(x=>[wib(x.t),num(x.o),num(x.h),num(x.l),num(x.c)].join(' ')).join('\n');
-  return `Pair ${D.pair}, timeframe ${D.tfName}. Harga close terakhir ${num(D.b[v.i].c)}. Harga sekarang ${num(D.b[D.b.length-1].c)} (candle berjalan, hanya info tambahan, bukan dasar analisa).
-EMA9 ${num(D.e9[v.i])}, EMA21 ${num(D.e21[v.i])}, EMA200 ${num(D.e200[v.i])}.
-RSI ${v.rsi.toFixed(1)}, histogram MACD ${v.hist.toFixed(digits())}, ADX ${v.adx.toFixed(1)}, ATR ${num(v.atr)}.
-${lv}. Swing low ${num(D.low)}, swing high ${num(D.high)}.
-Supertrend ${D.stUp[v.i]?'naik':'turun'} di ${num(D.st[v.i])}. Resistance: ${D.res.map(z=>num(z.v)).join(', ')||'-'}. Support: ${D.sup.map(z=>num(z.v)).join(', ')||'-'}.
-Jarak tiap level dari close terakhir: ${jarakLevel()}.
-Price action: struktur ${D.struktur}, ${D.tembus=='Tidak ada'?'belum tembus swing':D.tembus}, pola terbaru: ${D.pola.slice(-3).map(q=>q.nama+' '+wib(D.b[q.i].t)).join('; ')||'-'}.
-${bbmaText()}
-Detail BBMA: ${bbmaDetail()}.
-Sinyal di candle close terakhir: ${sinyalTerakhir()}.
-30 candle terakhir yang sudah close (WIB, O H L C):
-${last}`;
+  const live=store.get('ai_live')==='1';const last=(live?D.b.slice(-30):D.b.slice(-31,-1)).map(x=>[wib(x.t),num(x.o),num(x.h),num(x.l),num(x.c)].join(' ')).join('\n');
+  const bagian={
+    ema:`EMA9 ${num(D.e9[v.i])}, EMA21 ${num(D.e21[v.i])}, EMA200 ${num(D.e200[v.i])}.`,
+    osc:`RSI ${v.rsi.toFixed(1)}, histogram MACD ${v.hist.toFixed(digits())}, ADX ${v.adx.toFixed(1)}, ATR ${num(v.atr)}.`,
+    pivot:`${lv}. Swing low ${num(D.low)}, swing high ${num(D.high)}.`,
+    st:`Supertrend ${D.stUp[v.i]?'naik':'turun'} di ${num(D.st[v.i])}. Resistance: ${D.res.map(z=>num(z.v)).join(', ')||'-'}. Support: ${D.sup.map(z=>num(z.v)).join(', ')||'-'}.`,
+    jarak:`Jarak tiap level dari close terakhir: ${jarakLevel()}.`,
+    pa:`Price action: struktur ${D.struktur}, ${D.tembus=='Tidak ada'?'belum tembus swing':D.tembus}, pola terbaru: ${D.pola.slice(-3).map(q=>q.nama+' '+wib(D.b[q.i].t)).join('; ')||'-'}.`,
+    bbma:`${bbmaText()}\nDetail BBMA: ${bbmaDetail()}.`,
+    sinyal:`Sinyal di candle close terakhir: ${sinyalTerakhir()}.`,
+    berita:(store.get('berita_web')||'').trim()?`Berita dari web (tempelan pengguna, pakai sebagai konteks saja): ${store.get('berita_web').trim()}`:'',
+    candle:`${live?'30 candle terakhir termasuk candle berjalan':'30 candle terakhir yang sudah close'} (WIB, O H L C):\n${last}`
+  };
+  const baris=[`Pair ${D.pair}, timeframe ${D.tfName}. Harga close terakhir ${num(D.b[v.i].c)}.${live?` Harga sekarang ${num(D.b[D.b.length-1].c)} (candle berjalan, hanya info tambahan, bukan dasar analisa).`:''}`];
+  for(const [k] of AI_OPT)if(aiOpt(k)&&bagian[k])baris.push(bagian[k]);
+  return baris.join('\n');
 }
 function info(){
   cekAlarm();
@@ -687,7 +797,7 @@ function info(){
   $('plan').textContent=text;
   const sr=(l,n)=>l.map((z,k)=>[n+(k+1)+' ('+z.n+'x disentuh)',num(z.v)]);
   const akhir=D.pola.filter(q=>q.i>=D.b.length-6).reverse().map(q=>q.nama+' ('+wib(D.b[q.i].t).slice(-5)+')').join(', ')||'Tidak ada';
-  const rows=[['Struktur pasar',D.struktur],['Pola 5 candle terakhir',akhir],['Tembus swing',D.tembus],['Supertrend',D.stUp[v.i]?'NAIK':'TURUN'],...sr(D.res,'Resistance ').reverse(),...sr(D.sup,'Support '),['RSI 14',v.rsi.toFixed(1)+(v.rsi>70?' jenuh beli':v.rsi<30?' jenuh jual':'')],['MACD',v.hist>0?'positif':'negatif'],['ADX 14',v.adx.toFixed(1)],['ATR 14',num(v.atr)],['Skor arah',v.score+' dari 5'],['Swing high',num(D.high)],...Object.entries(D.lv).map(([k,x])=>[k,num(x)]),['Swing low',num(D.low)]];
+  const rows=[['Struktur pasar',D.struktur],['Pola 5 candle terakhir',akhir],['Tembus swing',D.tembus],['Supertrend',D.stUp[v.i]?'NAIK':'TURUN'],...sr(D.res,'Resistance ').reverse(),...sr(D.sup,'Support '),['RSI 14',v.rsi.toFixed(1)+(v.rsi>70?' jenuh beli':v.rsi<30?' jenuh jual':'')],['MACD',v.hist>0?'positif':'negatif'],['ADX 14',v.adx.toFixed(1)],['ATR 14',num(v.atr)],['Skor arah',v.score+' dari 5'],['EMA 9',num(D.e9[v.i])],['EMA 21',num(D.e21[v.i])],['EMA 200',num(D.e200[v.i])],['BBMA',bbmaDetail()],['Sinyal candle close',sinyalTerakhir()],['Harga close terakhir',num(D.b[v.i].c)],['Harga sekarang',num(D.b[D.b.length-1].c)],['Supertrend level',num(D.st[v.i])],['Supertrend berbalik',v.i>0&&D.stUp[v.i]!==D.stUp[v.i-1]?'ya, jadi '+(D.stUp[v.i]?'NAIK':'TURUN'):'tidak'],['Candle close terakhir (O/H/L/C)',num(D.b[v.i].o)+' / '+num(D.b[v.i].h)+' / '+num(D.b[v.i].l)+' / '+num(D.b[v.i].c)],['Pola candle close terakhir',(D.pola.find(q=>q.i==v.i)||{nama:'tidak ada'}).nama],['Swing high',num(D.high)],...Object.entries(D.lv).map(([k,x])=>[k,num(x)]),['Swing low',num(D.low)]];
   $('tab').innerHTML=rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
   bbmaInfo();
   cekSinyal();
@@ -887,7 +997,8 @@ async function askAI(){
   $('answer').textContent='AI sedang membaca chart...';
   const prompt='Kamu analis teknikal yang mengutamakan price action. Gunakan HANYA support, resistance, level, dan angka yang tertulis di data; jangan membuat zona atau level baru. Kalau data tidak cukup, tulis \"tidak ada level jelas\". Jawab sangat singkat dalam bahasa Indonesia, maksimal 6 baris pendek, tanpa pembuka atau penutup: tren, support/resistance penting, skenario buy dan sell (entry, SL, TP), dan kapan sebaiknya tidak entry. Pertimbangkan juga setup BBMA re-entry multi timeframe jika ada di data. Jika skor historis setup terbaru rendah (di bawah 50%) atau cirinya mirip setup yang gagal, sarankan jangan entry. Jangan menjanjikan hasil. Setelah 6 baris itu, tambahkan SATU baris terakhir persis berformat: GAMBAR: {"arah":"naik|turun|sideways","yakin":0-100,"entry":angka,"sl":angka,"tp":angka,"zona":[{"dari":angka,"sampai":angka,"jenis":"support|resistance"}]} dengan angka harga memakai skala data. Isi entry/sl/tp dengan null jika sebaiknya tidak entry. Pakai hanya data ini:\n'+summary()+'\n\nRiwayat setup yang dicatat pengguna (bandingkan dengan kondisi chart sekarang, dan sebut ciri yang paling mirip dengan setup yang berhasil):\n'+riwayatTeks();
   // gambar chart (hanya untuk Gemini); angka dari data tetap jadi acuan utama
-  const imgChart=null; // gambar chart tidak dikirim, AI hanya membaca teks
+  // gambar chart dikirim hanya kalau tombol 'Gambar ke AI' ON (default OFF), dan hanya ke Gemini
+  const imgChart=store.get('ai_gambar')==='1'?(()=>{try{return $('c').toDataURL('image/jpeg',0.8).split(',')[1]}catch(e){return null}})():null;
   const galat=[];
   for(const p of urut){
     try{
