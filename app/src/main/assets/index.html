@@ -20,6 +20,7 @@ details{padding:8px 10px}details input{display:block;width:95%;margin:6px 0}
 <div class="box" id="head">Tekan Muat.</div>
 <table id="sinyal"></table>
 <canvas id="c"></canvas>
+<div id="cd" style="text-align:right;font-size:13px;color:#9ab;padding:2px 8px"></div>
 <div class="bar"><button id="in">Zoom +</button><button id="out">Zoom −</button><button id="ai">Analisa AI</button><button id="bbt">BBMA: ON</button><button id="cp">Salin data</button></div>
 <div class="bar"><button id="nt">NOTIF: ON</button><button id="tn">Tes notif</button><button id="gai">Gambar AI: ON</button></div>
 <div class="bar"><input id="ap" type="number" step="any" placeholder="Harga alarm"><button id="ab">Pasang alarm</button><button id="ac">Hapus alarm pair ini</button></div>
@@ -612,6 +613,31 @@ function draw(){
   const last=D.b[end-1].c;g.fillStyle='#2457d6';g.fillRect(W-R,Y(last)-8,R,16);g.fillStyle='#fff';g.fillText(num(last),W-R+4,Y(last)+4);
   g.fillStyle='#778';g.fillText(wib(view[0].t),4,H-4);g.fillText(wib(view[view.length-1].t),W-R-70,H-4);
 }
+// detail momentum BBMA di candle close terakhir: posisi harga, extreme, bias, dan lebar Bollinger
+function bbmaDetail(){
+  const B=D.bb,n=D.b.length-2,c=D.b[n].c;
+  if(!B||B.mid[n]==null)return 'belum cukup data';
+  const bias=B.bias[n]>0?'NAIK':B.bias[n]<0?'TURUN':'NETRAL';
+  const ext=[];
+  if(B.lo[n]!=null&&(B.m5l[n]<=B.lo[n]||c<B.lo[n]))ext.push('extreme bawah (MA5 menyentuh/keluar band bawah)');
+  if(B.up[n]!=null&&(B.m5h[n]>=B.up[n]||c>B.up[n]))ext.push('extreme atas (MA5 menyentuh/keluar band atas)');
+  const posisi=c>=B.mid[n]?'di atas mid BB':'di bawah mid BB';
+  const lebar=(B.up[n]-B.lo[n]),lama=(B.up[n-5]-B.lo[n-5]);
+  const dl=lama?(lebar>lama*1.05?'melebar':lebar<lama*0.95?'menyempit':'stabil'):'belum jelas';
+  const ma=B.m5h[n]!=null&&B.m10h[n]!=null?(B.m5h[n]>B.m10h[n]?'MA5 di atas MA10':'MA5 di bawah MA10'):'-';
+  return `bias ${bias}, harga ${posisi}, ${ext.join('; ')||'tidak ada extreme aktif'}, band ${dl}, ${ma}`;
+}
+// hitung mundur sisa waktu sampai candle chart yang sedang berjalan close
+setInterval(()=>{
+  try{
+    if(!D||!D.b||!D.b.length){$('cd').textContent='';return}
+    const span=SPAN[D.tf];
+    if(!span){$('cd').textContent='';return}
+    const sisa=Math.max(0,msOf(D.b[D.b.length-1].t)+span-Date.now());
+    const m=Math.floor(sisa/60000),d=Math.floor(sisa%60000/1000);
+    $('cd').textContent='Candle '+D.tfName+' close dalam '+String(m).padStart(2,'0')+':'+String(d).padStart(2,'0');
+  }catch(e){}
+},1000);
 // jarak tiap support dan resistance dari close terakhir (dalam persen), untuk dibaca AI
 function jarakLevel(){
   const c=D.b[D.b.length-2].c;
@@ -638,6 +664,7 @@ Supertrend ${D.stUp[v.i]?'naik':'turun'} di ${num(D.st[v.i])}. Resistance: ${D.r
 Jarak tiap level dari close terakhir: ${jarakLevel()}.
 Price action: struktur ${D.struktur}, ${D.tembus=='Tidak ada'?'belum tembus swing':D.tembus}, pola terbaru: ${D.pola.slice(-3).map(q=>q.nama+' '+wib(D.b[q.i].t)).join('; ')||'-'}.
 ${bbmaText()}
+Detail BBMA: ${bbmaDetail()}.
 Sinyal di candle close terakhir: ${sinyalTerakhir()}.
 30 candle terakhir yang sudah close (WIB, O H L C):
 ${last}`;
@@ -778,11 +805,11 @@ function deriv(){
 }
 document.addEventListener('visibilitychange',()=>{if($('src').value=='dv'){if(document.hidden){if(!notifOn)stop()}else D&&load()}});
 const bersih=s=>s.replace(/\*\*/g,'').replace(/^#+ */gm,'').replace(/^( *)\* /gm,'$1• ').replace(/^-{3,}$/gm,'');
-async function gemini(prompt,key){
+async function gemini(prompt,key,img){
   let error='';
   for(const model of ['gemini-flash-latest','gemini-3.6-flash','gemini-3.5-flash-lite']){
     try{
-      const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0}})});
+      const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt}].concat(img?[{inline_data:{mime_type:'image/jpeg',data:img}}]:[])}],generationConfig:{temperature:0}})});
       const j=await res.json();
       const text=j.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('');
       if(text)return text;
@@ -859,10 +886,12 @@ async function askAI(){
   if(!urut.length){$('answer').textContent='Isi API key '+(prov=='gemini'?'Gemini':prov=='groq'?'Groq':'Gemini atau Groq')+' di Pengaturan.';return}
   $('answer').textContent='AI sedang membaca chart...';
   const prompt='Kamu analis teknikal yang mengutamakan price action. Gunakan HANYA support, resistance, level, dan angka yang tertulis di data; jangan membuat zona atau level baru. Kalau data tidak cukup, tulis \"tidak ada level jelas\". Jawab sangat singkat dalam bahasa Indonesia, maksimal 6 baris pendek, tanpa pembuka atau penutup: tren, support/resistance penting, skenario buy dan sell (entry, SL, TP), dan kapan sebaiknya tidak entry. Pertimbangkan juga setup BBMA re-entry multi timeframe jika ada di data. Jika skor historis setup terbaru rendah (di bawah 50%) atau cirinya mirip setup yang gagal, sarankan jangan entry. Jangan menjanjikan hasil. Setelah 6 baris itu, tambahkan SATU baris terakhir persis berformat: GAMBAR: {"arah":"naik|turun|sideways","yakin":0-100,"entry":angka,"sl":angka,"tp":angka,"zona":[{"dari":angka,"sampai":angka,"jenis":"support|resistance"}]} dengan angka harga memakai skala data. Isi entry/sl/tp dengan null jika sebaiknya tidak entry. Pakai hanya data ini:\n'+summary()+'\n\nRiwayat setup yang dicatat pengguna (bandingkan dengan kondisi chart sekarang, dan sebut ciri yang paling mirip dengan setup yang berhasil):\n'+riwayatTeks();
+  // gambar chart (hanya untuk Gemini); angka dari data tetap jadi acuan utama
+  const imgChart=null; // gambar chart tidak dikirim, AI hanya membaca teks
   const galat=[];
   for(const p of urut){
     try{
-      const text=await (p=='gemini'?gemini(prompt,gk):groq(prompt,qk));
+      const text=await (p=='gemini'?gemini(prompt,gk,imgChart):groq(prompt,qk));
       aiGambar=ambilGambar(text);draw();
       $('answer').textContent=bersih(text.replace(/GAMBAR:[\s\S]*$/,'').trim())+(aiGambar?'':'\n(Gambar AI tidak terbaca, panah memakai skor arah.)')+'\n\n(Dijawab oleh '+(p=='gemini'?'Gemini':'Groq')+'. AI bisa salah. Cek ulang di chart.)';
       return;
