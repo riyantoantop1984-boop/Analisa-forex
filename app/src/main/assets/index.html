@@ -37,7 +37,7 @@ details{padding:8px 10px}details input{display:block;width:95%;margin:6px 0}
 <table id="sinyal"></table>
 <canvas id="c"></canvas>
 <div id="cd" style="text-align:right;font-size:13px;color:#9ab;padding:2px 8px"></div>
-<div class="bar tb"><button id="in">Zoom +</button><button id="out">Zoom −</button><button id="ai">Analisa Teknikal</button><button id="fund">Fundamental</button><button id="gab">Kesimpulan</button><button id="bbt">BBMA: ON</button><button id="cp">Salin data</button></div>
+<div class="bar tb"><button id="in">Zoom +</button><button id="out">Zoom −</button><button id="ai">Analisa Teknikal</button><button id="fund">Fundamental</button><button id="gab">Kesimpulan</button><button id="bbt">BBMA: ON</button><button id="btt">Backtest</button><button id="cp">Salin data</button></div>
 <div id="aiopt"></div>
 <div class="bar"><button id="nt">NOTIF: ON</button><button id="tn">Tes notif</button><button id="gai">Gambar AI: ON</button></div>
 <div class="bar"><input id="ap" type="number" step="any" placeholder="Harga alarm"><button id="ab">Pasang alarm</button><button id="ac">Hapus alarm pair ini</button></div>
@@ -46,6 +46,7 @@ details{padding:8px 10px}details input{display:block;width:95%;margin:6px 0}
 <select id="pilihSetup" style="width:100%"></select>
 <div class="box" id="catatan"></div>
 <div class="box" id="statistik"></div>
+<div class="box" id="bt"></div>
 <div class="box" id="berhasil" style="white-space:pre-wrap"></div>
 <div class="box" id="extlog" style="white-space:pre-wrap"></div>
 <div class="bar"><input id="minSkor" type="number" min="0" max="100" placeholder="Min skor historis % untuk notif (0 = semua)"><button id="msv">Simpan</button></div>
@@ -423,7 +424,8 @@ function zonaTFBesar(pair,px,atr){
 function rejeksiTeks(pair){
   const out=[];
   for(const [iv,nm] of ALL_TF){const L=MTF_LV[pair+'|'+iv];if(!L||!L.rej)continue;
-    L.rej.forEach(r=>out.push(nm+' rejection '+(r.jenis=='SELL'?'resistance':'support')+' '+num(r.v)+' → '+r.jenis));
+    const trenR=MTF_ST[pair+'|4h']||MTF_ST[pair+'|1h']||'';const trenRTF=MTF_ST[pair+'|4h']?'H4':'H1';
+    L.rej.forEach(r=>{const sr=r.jenis=='SELL'?'resistance':'support';const cocok=(r.jenis=='SELL'&&trenR=='TURUN')||(r.jenis=='BUY'&&trenR=='NAIK');const label=trenR?(cocok?'searah tren ':'melawan tren ')+trenRTF:'tren belum jelas';out.push(nm+' rejection '+sr+' '+num(r.v)+' → '+r.jenis+' ('+label+')')});
   }
   return out.length?out.join(', '):'belum ada rejection di zona';
 }
@@ -466,8 +468,35 @@ async function scanPair(pair){
     // arah BBMA di M15, H1, H4 (dipakai untuk validasi 3 TF)
     const arahMTF={};
     for(const iv of ['15min','1h','4h']){const bars=data[iv];if(bars&&bars.length>=60){const B=bbma(bars);arahMTF[iv]=B.bias[bars.length-2]}}
-    for(const [iv] of ALL_TF){const bars=data[iv];if(!bars||bars.length<210)continue;try{const last=bars[bars.length-1];const C=calc(bars,{h:last.h,l:last.l,c:last.c});MTF_ST[pair+'|'+iv]=C.stUp[C.b.length-2]?'NAIK':'TURUN';const nb=bars.length-2,rej=[];for(let i=Math.max(0,nb-2);i<=nb;i++){const b=bars[i];for(const z of C.res)if(b.h>=z.v&&b.c<z.v)rej.push({jenis:'SELL',v:z.v});for(const z of C.sup)if(b.l<=z.v&&b.c>z.v)rej.push({jenis:'BUY',v:z.v})}
-      MTF_LV[pair+'|'+iv]={r:C.res.map(z=>z.v),s:C.sup.map(z=>z.v),rej:rej}}catch(e){}}
+    for(const [iv] of ALL_TF){const bars=data[iv];if(!bars||bars.length<210)continue;try{const last=bars[bars.length-1];const C=calc(bars,{h:last.h,l:last.l,c:last.c});MTF_ST[pair+'|'+iv]=C.stUp[C.b.length-2]?'NAIK':'TURUN';const nb=bars.length-2,rej=[];
+      const fibR=[],fibS=[],hiF=C.high,loF=C.low,rngF=(hiF!=null&&loF!=null)?hiF-loF:0;
+      // arah dorongan dari urutan swing (high atau low yang terbentuk lebih dulu), bukan dari Supertrend
+      const iH=bars.map(q=>q.h).lastIndexOf(hiF),iL=bars.map(q=>q.l).lastIndexOf(loF);
+      const turun=(iH>=0&&iL>=0)?iL>iH:!C.stUp[nb];
+      if(rngF>0)[0.382,0.5,0.618].forEach(r=>{const lb='fib '+(r*100).toFixed(1)+'%';if(turun)fibR.push({v:loF+rngF*r,l:lb});else fibS.push({v:hiF-rngF*r,l:lb})});
+      // penolakan: level S/R biasa dan level Fibonacci, dicek di 3 candle terakhir yang sudah close
+      for(let i=Math.max(0,nb-2);i<=nb;i++){const b=bars[i];
+        for(const z of C.res)if(b.h>=z.v&&b.c<z.v)rej.push({jenis:'SELL',v:z.v});
+        for(const z of C.sup)if(b.l<=z.v&&b.c>z.v)rej.push({jenis:'BUY',v:z.v});
+        for(const f of fibR)if(b.h>=f.v&&b.c<f.v)rej.push({jenis:'SELL',v:f.v,fib:f.l});
+        for(const f of fibS)if(b.l<=f.v&&b.c>f.v)rej.push({jenis:'BUY',v:f.v,fib:f.l});
+      }
+      MTF_LV[pair+'|'+iv]={r:C.res.map(z=>z.v),s:C.sup.map(z=>z.v),rej:rej,px:C.b[nb].c,t:C.b[nb].t,atr:C.atr[nb],fibR,fibS}}catch(e){}}
+    // peringatan dini: candle yang masih berjalan menyentuh zona (belum close, belum tentu penolakan)
+    for(const [iv,name] of ALL_TF){
+      if(!['15min','1h','4h','1day'].includes(iv))continue;
+      const bars=data[iv],L=MTF_LV[pair+'|'+iv];if(!bars||!bars.length||!L)continue;
+      const ld=bars[bars.length-1];
+      const zs=[...L.r.map(v=>({v,j:'resistance'})),...L.s.map(v=>({v,j:'support'})),...(L.fibR||[]).map(f=>({v:f.v,j:f.l+' resistance'})),...(L.fibS||[]).map(f=>({v:f.v,j:f.l+' support'}))];
+      for(const z of zs){
+        if(ld.h>=z.v&&ld.l<=z.v){
+          const key=[pair,iv,'sentuh',z.v.toFixed(5),ld.t].join('|');
+          if(seen.has(key))continue;
+          seen.add(key);
+          notifSinyal('👀 Sentuh zona '+pair+' '+name,'Harga menyentuh '+z.j+' '+fmtPx(pair,z.v)+' · belum close, tunggu konfirmasi');
+        }
+      }
+    }
     for(const [iv,name] of ALL_TF){
       const bars=data[iv];if(!bars||bars.length<210)continue;
       try{const last=bars[bars.length-1];const C=calc(bars,{h:last.h,l:last.l,c:last.c});MTF_ST[pair+'|'+iv]=C.stUp[C.b.length-2]?'NAIK':'TURUN';cekSinyalPair(pair,iv,name,C)}catch(e){}
@@ -503,6 +532,15 @@ async function scanPair(pair){
       seen.add(k);
       notifSinyal('Re-entry BBMA '+name+' '+pair,(re.buy?'BUY':'SELL')+' · '+wib(bars[re.i].t)+' · '+(lolos?'LOLOS validasi 3 TF':'belum lolos 3 TF ('+searah+'/3 searah)')+(extB=='-'?'':' · extreme '+TF_BAWAH[iv]+': '+extB)+' · '+(rec.skor!=null?'skor historis '+rec.skor+'%':'skor: data belum cukup'));
     }
+    for(const [iv,nm] of ALL_TF){const L=MTF_LV[pair+'|'+iv];if(!L||!L.px||!L.t)continue;
+      const h=pilihSkenario(pair,L.px,L.atr);if(!h)continue;
+      for(const k of ['buy','sell']){const x=h[k];if(!x)continue;
+        const side=k=='buy'?'BUY':'SELL';
+        if(setups.find(q=>q.pair==pair&&q.iv==iv&&q.waktu==L.t&&q.jenis=='skenario'&&q.side==side))continue;
+        setups.push({id:Date.now()+Math.random(),auto:true,jenis:'skenario',pair,tf:nm,iv,waktu:L.t,side,entry:x.z.v,sl:x.sl,tp1:x.tp1,tpTipe:'zona',hasil:'pending',tren:x.searah,zonaKuat:x.z.kuat?'kuat':'lemah',rejeksi:x.z.rej?'sudah menolak':'belum'});
+        // prioritas: zona kuat, sudah menolak harga, dan searah tren
+        if(x.z.kuat&&x.z.rej&&x.searah=='searah'&&fresh(iv,L.t))notifSinyal('⭐ '+(side=='BUY'?'🟢':'🔴')+' PRIORITAS '+pair+' '+nm,'AKTIF · '+side+' di zona '+fmtPx(pair,x.z.v)+' · SL '+fmtPx(pair,x.sl)+' · TP1 '+fmtPx(pair,x.tp1)+' · searah tren');
+      }}
     if(setups.length!=n0)saveSetups();
     evalSetups(pair,data);
     scanVarian(pair,data);
@@ -819,33 +857,100 @@ function summary(){
   for(const [k] of AI_OPT)if(aiOpt(k)&&bagian[k])baris.push(bagian[k]);
   return baris.join('\n');
 }
-function skenarioTeknikal(pair,px,atr){
+function pilihSkenario(pair,px,atr){
   const cand=[];
   for(const [iv,nm] of ALL_TF){const L=MTF_LV[pair+'|'+iv];if(!L)continue;
     const kuat=(iv=='1day'||iv=='4h'||iv=='1h');
-    const rejS=(L.rej||[]).some(r=>r.jenis=='BUY'),rejR=(L.rej||[]).some(r=>r.jenis=='SELL');
+    const rejS=(L.rej||[]).some(r=>!r.fib&&r.jenis=='BUY'),rejR=(L.rej||[]).some(r=>!r.fib&&r.jenis=='SELL');
     L.s.forEach(v=>cand.push({tipe:'S',nm,v,kuat,rej:rejS}));
     L.r.forEach(v=>cand.push({tipe:'R',nm,v,kuat,rej:rejR}));
+    (L.fibS||[]).forEach(f=>cand.push({tipe:'S',nm,v:f.v,kuat,rej:(L.rej||[]).some(r=>r.fib&&r.v==f.v&&r.jenis=='BUY'),fib:f.l}));
+    (L.fibR||[]).forEach(f=>cand.push({tipe:'R',nm,v:f.v,kuat,rej:(L.rej||[]).some(r=>r.fib&&r.v==f.v&&r.jenis=='SELL'),fib:f.l}));
   }
-  if(!cand.length)return 'Skenario: data timeframe lain belum siap.';
-  const skor=c=>(c.rej?0:10)+(c.kuat?0:5)+Math.abs(c.v-px)/atr;
+  if(!cand.length||!atr)return null;
+  const dekatKan=(a,b)=>Math.abs(a-b)<=Math.max(0.5*atr,px*0.001);
+  cand.forEach(c=>{if(c.fib&&cand.some(o=>!o.fib&&o.tipe==c.tipe&&dekatKan(o.v,c.v)))c.conf=true});
+  const skor=c=>(c.rej?0:10)+(c.kuat?0:5)-(c.conf?4:0)+Math.abs(c.v-px)/atr;
   const dekat=c=>Math.abs(c.v-px)<=Math.max(3*atr,px*0.0025);
   const bawah=cand.filter(c=>c.tipe=='S'&&c.v<px&&dekat(c)).sort((a,b)=>skor(a)-skor(b));
   const atas=cand.filter(c=>c.tipe=='R'&&c.v>px).sort((a,b)=>a.v-b.v);
   const bawahR=cand.filter(c=>c.tipe=='R'&&c.v>px&&dekat(c)).sort((a,b)=>skor(a)-skor(b));
   const atasS=cand.filter(c=>c.tipe=='S'&&c.v<px).sort((a,b)=>b.v-a.v);
-  const txt=(z,tipe)=>z.nm+' '+(tipe=='BUY'?'support':'resistance')+' '+num(z.v)+' ('+(z.kuat?'kuat':'lemah')+(z.rej?', sudah menolak harga':'')+')';
-  let out=[];
+  const trenTF=MTF_ST[pair+'|4h']?'H4':'H1';
+  const tren=MTF_ST[pair+'|4h']||MTF_ST[pair+'|1h']||'';
+  const hasil={tren,trenTF,buy:null,sell:null};
   const zb=bawah[0];
   if(zb){const sl=zb.v-atr,tp1=(atas[0]||{v:zb.v+2*atr}).v;
-    out.push('Skenario BUY: zona '+txt(zb,'BUY')+'.\nEntry dekat '+num(zb.v)+', SL '+num(sl)+', TP1 '+num(tp1)+'.\nKonfirmasi: candle '+D.tfName+' close naik dari zona. Batal jika close di bawah '+num(sl)+'.');
-  }else out.push('Skenario BUY: tidak ada support dekat harga.');
+    hasil.buy={z:zb,sl,tp1,searah:tren=='NAIK'?'searah':tren=='TURUN'?'melawan':'-'};}
   const zs=bawahR[0];
   if(zs){const sl=zs.v+atr,tp1=(atasS[0]||{v:zs.v-2*atr}).v;
-    out.push('Skenario SELL: zona '+txt(zs,'SELL')+'.\nEntry dekat '+num(zs.v)+', SL '+num(sl)+', TP1 '+num(tp1)+'.\nKonfirmasi: candle '+D.tfName+' close turun dari zona. Batal jika close di atas '+num(sl)+'.');
+    hasil.sell={z:zs,sl,tp1,searah:tren=='TURUN'?'searah':tren=='NAIK'?'melawan':'-'};}
+  return hasil;
+}
+function skenarioTeknikal(pair,px,atr){
+  const h=pilihSkenario(pair,px,atr);
+  if(!h)return 'Skenario: data timeframe lain belum siap.';
+  const txt=(z,tipe)=>z.nm+' '+(z.fib?z.fib:(tipe=='BUY'?'support':'resistance'))+' '+num(z.v)+' ('+(z.conf?'confluence, ':'')+(z.kuat?'kuat':'lemah')+(z.rej?', sudah menolak harga':'')+')';
+  const jenisB=h.tren=='NAIK'?'pullback searah tren naik, '+h.trenTF:h.tren=='TURUN'?'koreksi melawan tren turun, '+h.trenTF:'tren belum jelas';
+  const jenisS=h.tren=='TURUN'?'pullback searah tren turun, '+h.trenTF:h.tren=='NAIK'?'koreksi melawan tren naik, '+h.trenTF:'tren belum jelas';
+  const stat=(x,tipe)=>{const zv=x.z.v;const off=tipe=='BUY'?px<zv-atr:px>zv+atr;const jauh=Math.abs(px-zv)>0.5*atr;return (off?'OFF, zona sudah tembus':'AKTIF')+' · '+(jauh?'terlambat, harga sudah jauh dari zona':'dekat zona')};
+  const out=[];
+  if(h.buy){const x=h.buy;
+    out.push('Skenario BUY ('+jenisB+'): zona '+txt(x.z,'BUY')+'.\nEntry dekat '+num(x.z.v)+', SL '+num(x.sl)+', TP1 '+num(x.tp1)+'.\nStatus: '+stat(x,'BUY')+'.\nKonfirmasi: candle M15 close naik dari zona. Batal jika close di bawah '+num(x.sl)+'.');
+  }else out.push('Skenario BUY: tidak ada support dekat harga.');
+  if(h.sell){const x=h.sell;
+    out.push('Skenario SELL ('+jenisS+'): zona '+txt(x.z,'SELL')+'.\nEntry dekat '+num(x.z.v)+', SL '+num(x.sl)+', TP1 '+num(x.tp1)+'.\nStatus: '+stat(x,'SELL')+'.\nKonfirmasi: candle M15 close turun dari zona. Batal jika close di atas '+num(x.sl)+'.');
   }else out.push('Skenario SELL: tidak ada resistance dekat harga.');
   return out.join('\n\n');
 }
+function statusSetupTerakhir(pair,iv){
+  const daftar=setups.filter(x=>x.jenis=='skenario'&&x.pair==pair&&x.iv==iv).sort((a,b)=>b.waktu-a.waktu);
+  if(!daftar.length)return 'belum ada skenario';
+  const x=daftar[0];
+  const info=x.hasil=='pending'?(x.kena?'AKTIF, sudah kena entry':'AKTIF, belum kena entry'):x.hasil=='berhasil'?'SELESAI: berhasil (TP1 kena)':x.hasil=='gagal'?'SELESAI: gagal (SL kena)':'SELESAI: '+x.hasil;
+  return x.side+' '+wib(x.waktu)+' · '+info;
+}
+// backtest sederhana: skenario penolakan S/R pada TF yang sedang dibuka, dinilai dari candle berikutnya
+function backtest(){
+  try{
+    if(!D||!D.b||D.b.length<260){$('bt').textContent='Data belum cukup (butuh sekitar 260 candle).';return}
+    const bars=D.b,hasil={searah:{n:0,w:0},melawan:{n:0,w:0}};
+    let dingin=-99;
+    for(let i=210;i<bars.length-62;i++){
+      if(i<dingin)continue;
+      const S=bars.slice(0,i+2),last=S[S.length-1];
+      const C=calc(S,{h:last.h,l:last.l,c:last.c});
+      const nb=C.b.length-2,atr=C.atr[nb];
+      if(!atr)continue;
+      const up=C.stUp[nb];
+      let pilih=null;
+      for(let j=Math.max(0,nb-2);j<=nb&&!pilih;j++){
+        const b=S[j];
+        for(const z of C.res)if(b.h>=z.v&&b.c<z.v){pilih={side:'SELL',v:z.v};break}
+        if(!pilih)for(const z of C.sup)if(b.l<=z.v&&b.c>z.v){pilih={side:'BUY',v:z.v};break}
+      }
+      if(!pilih)continue;
+      const entry=bars[i+1].o;
+      const sl=pilih.side=='BUY'?pilih.v-atr:pilih.v+atr;
+      let tp;
+      if(pilih.side=='BUY'){const r=C.res.map(z=>z.v).filter(v=>v>entry);tp=r.length?Math.min(...r):entry+2*atr}
+      else{const sp=C.sup.map(z=>z.v).filter(v=>v<entry);tp=sp.length?Math.max(...sp):entry-2*atr}
+      let res=null;
+      for(let j=i+1;j<Math.min(bars.length,i+62)&&!res;j++){
+        const c=bars[j];
+        if(pilih.side=='BUY'){if(c.l<=sl)res='gagal';else if(c.h>=tp)res='berhasil'}
+        else{if(c.h>=sl)res='gagal';else if(c.l<=tp)res='berhasil'}
+      }
+      if(!res)continue;
+      const grup=(pilih.side=='BUY')===up?'searah':'melawan';
+      hasil[grup].n++;if(res=='berhasil')hasil[grup].w++;
+      dingin=i+5;
+    }
+    const baris=g=>{const x=hasil[g];return x.n?`${g}: ${x.n} setup, berhasil ${x.w} (${Math.round(100*x.w/x.n)}%)`:`${g}: belum ada setup`};
+    $('bt').textContent=`Backtest ${D.pair} ${D.tfName} (${bars.length} candle, rejection S/R):\n${baris('searah')}\n${baris('melawan')}\nCatatan: hanya S/R biasa, belum termasuk Fibonacci dan filter H1/H4.`;
+  }catch(e){$('bt').textContent='Backtest gagal: '+e.message}
+}
+$('btt').onclick=backtest;
 function info(){
   cekAlarm();
   cekZona();
@@ -859,13 +964,13 @@ function info(){
   const sel=x=>`<td class="${x>0?'up':x<0?'down':''}"><b>${x>0?'BUY':x<0?'SELL':'NETRAL'}</b></td>`;
   const buy=arah.filter(a=>a[1]>0).length,sell=arah.filter(a=>a[1]<0).length;
   $('sinyal').innerHTML=arah.map(a=>`<tr><td>${a[0]}</td>${sel(a[1])}</tr>`).join('')+`<tr><td><b>Total</b></td><td><b>${buy} BUY · ${sell} SELL · ${arah.length-buy-sell} NETRAL</b></td></tr>`;
-  let text=p?`Rencana ${p.side} (tunggu harga ke E21):\nEntry ${num(p.entry)}\nSL ${num(p.sl)}\nTP1 ${num(p.tp1)} · TP2 ${num(p.tp2)}`:'Tidak ada rencana entry. Lebih baik tunggu.';
-  if(v.adx<20)text+='\n⚠ ADX lemah: pasar sideways, sinyal EMA sering palsu.';
-  text+='\n\n'+skenarioTeknikal(D.pair,D.b[D.b.length-1].c,v.atr);
+  let text='';
+  if(v.adx<20)text+=(text?'\n':'')+'⚠ ADX lemah: pasar sideways, sinyal EMA sering palsu.';
+  text+=(text?'\n\n':'')+skenarioTeknikal(D.pair,D.b[D.b.length-1].c,v.atr);
   $('plan').textContent=text;
   const sr=(l,n)=>l.map((z,k)=>[n+(k+1)+' ('+z.n+'x disentuh)',num(z.v)]);
   const akhir=D.pola.filter(q=>q.i>=D.b.length-6).reverse().map(q=>q.nama+' ('+wib(D.b[q.i].t).slice(-5)+')').join(', ')||'Tidak ada';
-  const rows=[['Struktur pasar',D.struktur],['Pola 5 candle terakhir',akhir],['Tembus swing',D.tembus],['Supertrend',D.stUp[v.i]?'NAIK':'TURUN'],['Supertrend multi-TF',mtfTeks(D.pair)],['Zona TF lain dekat harga',zonaTFBesar(D.pair,D.b[v.i].c,v.atr)],['Rejection zona',rejeksiTeks(D.pair)],...sr(D.res,'Resistance ').reverse(),...sr(D.sup,'Support '),['RSI 14',v.rsi.toFixed(1)+(v.rsi>70?' jenuh beli':v.rsi<30?' jenuh jual':'')],['MACD',v.hist>0?'positif':'negatif'],['ADX 14',v.adx.toFixed(1)],['ATR 14',num(v.atr)],['Skor arah',v.score+' dari 5'],['EMA 9',num(D.e9[v.i])],['EMA 21',num(D.e21[v.i])],['EMA 200',num(D.e200[v.i])],['BBMA',bbmaDetail()],['Sinyal candle close',sinyalTerakhir()],['Harga close terakhir',num(D.b[v.i].c)],['Harga sekarang',num(D.b[D.b.length-1].c)],['Supertrend level',num(D.st[v.i])],['Supertrend berbalik',v.i>0&&D.stUp[v.i]!==D.stUp[v.i-1]?'ya, jadi '+(D.stUp[v.i]?'NAIK':'TURUN'):'tidak'],['Candle close terakhir (O/H/L/C)',num(D.b[v.i].o)+' / '+num(D.b[v.i].h)+' / '+num(D.b[v.i].l)+' / '+num(D.b[v.i].c)],['Pola candle close terakhir',(D.pola.find(q=>q.i==v.i)||{nama:'tidak ada'}).nama],['Swing high',num(D.high)],...Object.entries(D.lv).map(([k,x])=>[k,num(x)]),['Swing low',num(D.low)]];
+  const rows=[['Struktur pasar',D.struktur],['Pola 5 candle terakhir',akhir],['Tembus swing',D.tembus],['Supertrend',D.stUp[v.i]?'NAIK':'TURUN'],['Supertrend multi-TF',mtfTeks(D.pair)],['Zona TF lain dekat harga',zonaTFBesar(D.pair,D.b[v.i].c,v.atr)],['Rejection zona',rejeksiTeks(D.pair)],['Setup skenario terakhir',statusSetupTerakhir(D.pair,D.tf)],...sr(D.res,'Resistance ').reverse(),...sr(D.sup,'Support '),['RSI 14',v.rsi.toFixed(1)+(v.rsi>70?' jenuh beli':v.rsi<30?' jenuh jual':'')],['MACD',v.hist>0?'positif':'negatif'],['ADX 14',v.adx.toFixed(1)],['ATR 14',num(v.atr)],['Skor arah',v.score+' dari 5'],['EMA 9',num(D.e9[v.i])],['EMA 21',num(D.e21[v.i])],['EMA 200',num(D.e200[v.i])],['BBMA',bbmaDetail()],['Sinyal candle close',sinyalTerakhir()],['Harga close terakhir',num(D.b[v.i].c)],['Harga sekarang',num(D.b[D.b.length-1].c)],['Supertrend level',num(D.st[v.i])],['Supertrend berbalik',v.i>0&&D.stUp[v.i]!==D.stUp[v.i-1]?'ya, jadi '+(D.stUp[v.i]?'NAIK':'TURUN'):'tidak'],['Candle close terakhir (O/H/L/C)',num(D.b[v.i].o)+' / '+num(D.b[v.i].h)+' / '+num(D.b[v.i].l)+' / '+num(D.b[v.i].c)],['Pola candle close terakhir',(D.pola.find(q=>q.i==v.i)||{nama:'tidak ada'}).nama],['Swing high',num(D.high)],...Object.entries(D.lv).map(([k,x])=>[k,num(x)]),['Swing low',num(D.low)]];
   $('tab').innerHTML=rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
   bbmaInfo();
   cekSinyal();
@@ -1204,6 +1309,7 @@ function evalSetups(pair,data){
     if(x.hasil!='pending'||x.pair!=pair)continue;
     const bars=data[x.iv];if(!bars||!bars.length)continue;
     const idx=bars.findIndex(c=>c.t==x.waktu);
+    if(idx>=0&&x.jenis=='skenario'&&!x.kena){for(let j=idx+1;j<bars.length;j++){if(bars[j].l<=x.entry&&bars[j].h>=x.entry){x.kena=true;changed=true;break}}}
     if(idx<0){if(x.waktu<bars[0].t){x.hasil='kedaluwarsa';x.alasan='Candle setup sudah keluar dari jendela data';changed=true}continue}
     const f=v=>fmtPx(pair,v);
     let res=null,alasan='';
@@ -1222,7 +1328,7 @@ function evalSetups(pair,data){
   }
   if(changed)saveSetups();
 }
-const FITUR=['pair','tf','side','struktur','validasi3TF','searah','emaNaik','diAtasEMA200','supertrend','pola','extremeBawah','extremeLawan','extremeSearah','tpTipe'];
+const FITUR=['pair','tf','side','struktur','validasi3TF','searah','emaNaik','diAtasEMA200','supertrend','pola','extremeBawah','extremeLawan','extremeSearah','tpTipe','tren','zonaKuat','rejeksi'];
 function statistik(){
   const done=setups.filter(x=>!x.varian&&(x.hasil=='berhasil'||x.hasil=='gagal'));
   const pending=setups.filter(x=>!x.varian&&x.hasil=='pending').length;
@@ -1298,7 +1404,7 @@ function varianTeks(){
 }
 function showSetups(){
   const sel=$('pilihSetup'),cur=sel.value;
-  sel.innerHTML=setups.slice().reverse().slice(0,50).map(x=>`<option value="${x.id}">${wib(x.waktu)} ${x.pair} ${x.tf} ${x.side} [${x.hasil}]</option>`).join('');
+  sel.innerHTML=setups.slice().reverse().slice(0,50).map(x=>`<option value="${x.id}">${wib(x.waktu)} ${x.pair} ${x.tf} ${x.side} [${x.hasil}${x.kena?' · kena entry':''}]</option>`).join('');
   if([...sel.options].some(o=>o.value==cur))sel.value=cur;
   $('catatan').textContent=setups.length?`Tercatat otomatis: ${setups.length} setup.`:'Belum ada setup. Setup akan tercatat otomatis saat re-entry BBMA muncul.';
   $('statistik').textContent=statistik()+'\n\n'+varianTeks();
