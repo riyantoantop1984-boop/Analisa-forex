@@ -67,6 +67,8 @@ body{padding-bottom:64px}
 <div class="box" id="bt"></div>
 <div class="box" id="berhasil" style="white-space:pre-wrap"></div>
 <div class="box" id="extlog" style="white-space:pre-wrap"></div>
+<div class="bar" id="rFilter"><select id="rFilterPilih"><option value="semua">Semua sinyal</option><option value="varian">Varian REM/REE/RME</option><option value="skenario">Skenario</option><option value="reentry">Re-entry BBMA</option><option value="sinyal">EMA, pola, tembus</option><option value="manual">Trade manual</option></select></div>
+<div class="box" id="riwayat" style="white-space:pre-wrap"></div>
 <div class="bar"><input id="minSkor" type="number" min="0" max="100" placeholder="Min skor historis % untuk notif (0 = semua)"><button id="msv">Simpan</button></div>
 <div class="box" id="plan"></div>
 <table id="bbma"></table>
@@ -1493,6 +1495,29 @@ function varianTeks(){
   out.push('Target uji: minimal 30 sinyal selesai per varian sebelum dibandingkan.');
   return out.join('\n');
 }
+// riwayat sinyal: setiap sinyal satu baris, terbaru di atas, bisa difilter per jenis
+function jenisSinyal(x){
+  if(x.manual)return 'manual';
+  if(x.varian)return 'varian';
+  if(x.jenis=='skenario')return 'skenario';
+  if(x.jenis)return 'sinyal';
+  return 'reentry';
+}
+function riwayatRender(){
+  if(!$('riwayat'))return;
+  const f=$('rFilterPilih').value;
+  const daftar=setups.filter(x=>f=='semua'||jenisSinyal(x)==f).slice().sort((a,b)=>msOf(b.waktu)-msOf(a.waktu)).slice(0,100);
+  if(!daftar.length){$('riwayat').textContent='Belum ada sinyal untuk filter ini.';return}
+  const ikon={berhasil:'✓',gagal:'✗',pending:'…',kedaluwarsa:'–'};
+  $('riwayat').textContent=daftar.map(x=>{
+    const label=x.varian||x.tf||'';
+    const sudahNilai=x.hasil=='berhasil'||x.hasil=='gagal';
+    const R=sudahNilai?' ('+(rOf(x)>=0?'+':'')+rOf(x).toFixed(2)+'R)':'';
+    const detail=x.entry!=null?`entry ${fmtPx(x.pair,x.entry)} · SL ${fmtPx(x.pair,x.sl)} · TP ${fmtPx(x.pair,x.tp1)}`:'';
+    return `${ikon[x.hasil]||'?'} ${wib(x.waktu)} ${x.pair} ${label} ${x.side||''} [${x.hasil}]${R}\n   ${jenisSinyal(x)}${x.cara?' · '+x.cara:''}${detail?' · '+detail:''}`;
+  }).join('\n');
+}
+$('rFilterPilih').onchange=riwayatRender;
 function showSetups(){
   const sel=$('pilihSetup'),cur=sel.value;
   sel.innerHTML=setups.slice().reverse().slice(0,50).map(x=>`<option value="${x.id}">${wib(x.waktu)} ${x.pair} ${x.tf} ${x.side} [${x.hasil}${x.kena?' · kena entry':''}]</option>`).join('');
@@ -1501,6 +1526,7 @@ function showSetups(){
   $('statistik').textContent=statistik()+'\n\n'+varianTeks();
   $('berhasil').textContent=daftarBerhasil();
   $('extlog').textContent=logExtreme();
+  riwayatRender();
 }
 // catat trade manual: cara masuk, arah, hasil, dan hasil dalam R (ikut masuk statistik)
 $('mSimpan').onclick=()=>{
@@ -1530,7 +1556,7 @@ $('nt').textContent='NOTIF: '+(notifOn?'ON':'OFF');keep();
   const legenda=[...document.querySelectorAll('.box')].find(b=>b.textContent.startsWith('Garis:'));
   const TABS=[
     ['analisa','Analisa',[G('pair'),G('src'),G('head'),G('sinyal'),G('c'),G('cd'),G('in'),G('plan'),G('bbma'),G('bbplan'),G('tab'),G('answer'),G('answer-fund'),G('answer-gab'),G('answer-tanya'),G('tanya'),det('Arti pola'),legenda]],
-    ['setup','Setup',[G('sh'),G('pilihSetup'),G('catatan'),G('statistik'),det('Catat trade saya'),G('btbar'),G('bt'),G('berhasil'),G('extlog')]],
+    ['setup','Setup',[G('sh'),G('pilihSetup'),G('catatan'),G('statistik'),det('Catat trade saya'),G('btbar'),G('bt'),G('berhasil'),G('extlog'),G('rFilter'),G('riwayat')]],
     ['berita','Berita',[det('Filter news')]],
     ['pengaturan','Pengaturan',[G('nt'),G('aiopt'),G('alarm'),G('ap'),G('minSkor'),det('Pengaturan API key')]]
   ];
